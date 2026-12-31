@@ -47,7 +47,12 @@ DEFAULT_OLLAMA_MODEL = "mistral"
 DEFAULT_ANTHROPIC_MODEL = "claude-haiku-4-5-20251001"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 GEN_BACKEND = os.environ.get("GEN_BACKEND", "ollama")
+USAGE_LIMIT_MESSAGE = "The model has reached its usage limit. Please try again later."
 # ──────────────────────────────────────────────────────────────────────────────
+
+
+class UsageLimitError(Exception):
+    """The hosted model refused a request because a usage limit was reached."""
 
 
 def _build_prompt(query: str, passages: list[str]) -> str:
@@ -138,6 +143,9 @@ def _generate_groq(prompt: str, model: str) -> str:
         )
     except groq.APIConnectionError as exc:
         raise ConnectionError(f"Groq API unreachable: {exc}") from exc
+    except groq.RateLimitError as exc:
+        log.warning("Groq usage limit reached: %s", exc)
+        raise UsageLimitError(USAGE_LIMIT_MESSAGE) from exc
 
     return (response.choices[0].message.content or "").strip()
 
@@ -219,6 +227,9 @@ def _stream_groq(prompt: str, model: str) -> Iterator[str]:
                 yield token
     except groq.APIConnectionError as exc:
         raise ConnectionError(f"Groq API unreachable: {exc}") from exc
+    except groq.RateLimitError as exc:
+        log.warning("Groq usage limit reached: %s", exc)
+        raise UsageLimitError(USAGE_LIMIT_MESSAGE) from exc
 
 
 _BACKENDS = {
@@ -261,6 +272,7 @@ def generate_answer(
         ImportError:     If the selected cloud backend's SDK isn't installed.
         RuntimeError:    If the selected cloud backend's API key env var is unset.
         ConnectionError: If the selected backend's endpoint is unreachable.
+        UsageLimitError: If the hosted model's usage limit is reached.
     """
     if not query.strip():
         raise ValueError("query must not be empty.")

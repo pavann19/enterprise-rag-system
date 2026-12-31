@@ -527,7 +527,7 @@ then one `data: <token>` line per generated token, then `data: [DONE]`.
 |---|---|
 | `401` | Missing or incorrect `X-API-Key` (only when `RAG_API_KEY` is set) |
 | `422` | Empty or malformed request body |
-| `429` | Rate limit exceeded (`RATE_LIMIT_PER_MINUTE`, default 30/min per client IP) — response includes a `Retry-After` header |
+| `429` | Rate limit exceeded (`RATE_LIMIT_PER_MINUTE`, default 30/min per client IP), with a `Retry-After` header; or the hosted model's usage limit was reached |
 | `503` | Inference backend is unreachable at query time |
 | `500` | Pipeline output failed schema validation |
 

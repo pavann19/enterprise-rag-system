@@ -27,7 +27,7 @@ from app import (
     VECTOR_BACKEND,
 )
 from rag.embedder import embed_texts
-from rag.generator import generate_answer_stream
+from rag.generator import UsageLimitError, generate_answer_stream
 from rag.ingestion import ingest
 from rag.reranker import RERANK_ENABLED, rerank
 from rag.retriever import retrieve
@@ -308,6 +308,9 @@ if ask_clicked:
                 )
             else:
                 st.error(f"**Generation backend unreachable:** {exc}")
+            st.stop()
+        except UsageLimitError as exc:
+            st.warning(str(exc))
             st.stop()
         except (ImportError, RuntimeError) as exc:
             st.error(f"**Generation backend misconfigured:** {exc}")
