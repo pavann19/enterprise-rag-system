@@ -133,6 +133,18 @@ def test_asking_a_question_shows_empty_response_warning(running_app):
     assert any("empty response" in w.value.lower() for w in running_app.warning)
 
 
+def test_usage_limit_shows_warning(running_app):
+    embed_patch, retrieve_patch, stream_patch = _patch_query_stream(
+        stream_side_effect=generator_module.UsageLimitError(generator_module.USAGE_LIMIT_MESSAGE)
+    )
+    with embed_patch, retrieve_patch, stream_patch:
+        running_app.text_input[0].input("anything").run(timeout=30)
+        running_app.button[0].click().run(timeout=30)
+
+    assert not running_app.exception
+    assert [w.value for w in running_app.warning] == [generator_module.USAGE_LIMIT_MESSAGE]
+
+
 def test_missing_data_directory_shows_error_and_stops():
     with patch.object(ingestion_module, "ingest", side_effect=FileNotFoundError("no docs found")):
         at = AppTest.from_file(STREAMLIT_APP_PATH)

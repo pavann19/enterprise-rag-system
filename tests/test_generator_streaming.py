@@ -187,3 +187,19 @@ def test_stream_groq_raises_connection_error_on_api_connection_error(monkeypatch
     with patch.dict(sys.modules, {"groq": fake_module}):
         with pytest.raises(ConnectionError, match="Groq API unreachable"):
             list(generator_module._stream_groq("prompt", "openai/gpt-oss-20b"))
+
+
+@pytest.mark.parametrize("generate", ["_generate_groq", "_stream_groq"])
+def test_groq_rate_limit_raises_usage_limit_error(monkeypatch, generate):
+    class _FakeRateLimitError(Exception):
+        pass
+
+    client = MagicMock()
+    client.chat.completions.create.side_effect = _FakeRateLimitError("429")
+    fake_module = MagicMock(APIConnectionError=_FakeAPIConnectionError, RateLimitError=_FakeRateLimitError)
+    fake_module.Groq.return_value = client
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+
+    with patch.dict(sys.modules, {"groq": fake_module}):
+        with pytest.raises(generator_module.UsageLimitError, match="usage limit"):
+            list(getattr(generator_module, generate)("prompt", "model"))

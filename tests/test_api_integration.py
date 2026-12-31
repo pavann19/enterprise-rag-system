@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import service.api as api_module
+from rag.generator import USAGE_LIMIT_MESSAGE, UsageLimitError
 from service.rate_limiter import RateLimiter
 from validator.json_validator import ValidationError
 
@@ -365,6 +366,36 @@ def test_query_stream_emits_error_event_on_connection_error(client, monkeypatch)
     resp = client.post("/query/stream", json={"query": "hello"})
     assert resp.status_code == 200
     assert "data: [ERROR]" in resp.text
+    assert "data: [DONE]" in resp.text
+
+
+def test_query_returns_429_when_model_usage_limit_reached(client, monkeypatch):
+    def _raise(**kwargs):
+        raise UsageLimitError(USAGE_LIMIT_MESSAGE)
+
+    monkeypatch.setattr(api_module, "query_pipeline", _raise)
+
+    resp = client.post("/query", json={"query": "hello"})
+    assert resp.status_code == 429
+    assert resp.json()["detail"] == USAGE_LIMIT_MESSAGE
+
+
+def test_query_stream_reports_model_usage_limit_as_error_event(client, monkeypatch):
+    monkeypatch.setattr(api_module, "embed_texts", lambda *args, **kwargs: [[0.1, 0.2]])
+    monkeypatch.setattr(
+        api_module,
+        "retrieve",
+        lambda **kwargs: [{"text": "chunk one text", "score": 0.9, "source": "a.txt"}],
+    )
+
+    def _raise(**kwargs):
+        raise UsageLimitError(USAGE_LIMIT_MESSAGE)
+        yield  # pragma: no cover — makes this a generator function; never reached
+
+    monkeypatch.setattr(api_module, "generate_answer_stream", _raise)
+
+    resp = client.post("/query/stream", json={"query": "hello"})
+    assert f"data: [ERROR] {USAGE_LIMIT_MESSAGE}" in resp.text
     assert "data: [DONE]" in resp.text
 
 

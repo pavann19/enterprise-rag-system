@@ -46,7 +46,7 @@ from app import (
 )
 from rag._http import OLLAMA_HOST, ollama_post
 from rag.embedder import embed_texts
-from rag.generator import generate_answer_stream
+from rag.generator import UsageLimitError, generate_answer_stream
 from rag.ingestion import ingest
 from rag.logging_config import get_logger
 from rag.reranker import RERANK_ENABLED, rerank
@@ -263,7 +263,8 @@ def query(request: QueryRequest, http_request: Request, x_api_key: str | None = 
     Raises:
         401 Unauthorized:        if RAG_API_KEY is set and the caller's key is missing/wrong
         422 Unprocessable Entity: if the request body is malformed
-        429 Too Many Requests:    if the caller has exceeded the rate limit
+        429 Too Many Requests:    if the caller has exceeded the rate limit, or the
+                                  hosted model has reached its usage limit
         503 Service Unavailable:  if the inference backend is unreachable at query time
         500 Internal Server Error: if the pipeline output fails schema validation
     """
@@ -300,6 +301,8 @@ def query(request: QueryRequest, http_request: Request, x_api_key: str | None = 
     except ConnectionError as exc:
         log.error("POST /query failed — request_id=%s inference backend unreachable: %s", request_id, exc)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except UsageLimitError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except ValidationError as exc:
         log.error("POST /query failed — request_id=%s validation error: %s", request_id, exc)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -364,7 +367,7 @@ def query_stream(request: QueryRequest, http_request: Request, x_api_key: str | 
                 query=request.query, passages=passages, model=GEN_MODEL, backend=GEN_BACKEND
             ):
                 yield f"data: {token}\n\n"
-        except (ConnectionError, ValueError) as exc:
+        except (ConnectionError, ValueError, UsageLimitError) as exc:
             yield f"data: [ERROR] {exc}\n\n"
         yield "data: [DONE]\n\n"
 
